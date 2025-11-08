@@ -1,0 +1,73 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                    GRIEVANCE REDRESSAL SYSTEM - QUICK REFERENCE               ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+┌─ RUN THE APPLICATION ─────────────────────────────────────────────────────────┐
+│                                                                                │
+│  Windows:        run.bat                                                       │
+│  PowerShell:     .\run.ps1                                                     │
+│  Manual:         java -cp ".;lib\*" GrievanceRedressalApp                      │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ COMPILE ──────────────────────────────────────────────────────────────────────┐
+│                                                                                │
+│  Windows:        compile.bat                                                   │
+│  Manual:         javac -cp ".;lib\sqlite-jdbc-3.46.1.0.jar" -d .              │
+│                  src\GrievanceRedressalApp.java                               │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ VIEW DATABASE ────────────────────────────────────────────────────────────────┐
+│                                                                                │
+│  java -cp ".;lib\*" DatabaseViewer                                             │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ DEFAULT CREDENTIALS ──────────────────────────────────────────────────────────┐
+│                                                                                │
+│  Students:   S001, S002, S003  |  Password: pass123                           │
+│  Admin:      ADMIN             |  Password: admin123                          │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ DATABASE FILE ────────────────────────────────────────────────────────────────┐
+│                                                                                │
+│  Location:   .\grievance.db                                                    │
+│  Type:       SQLite 3                                                          │
+│  Tables:     students, complaints, notifications                               │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ REQUIRED LIBRARIES ───────────────────────────────────────────────────────────┐
+│                                                                                │
+│  lib\sqlite-jdbc-3.46.1.0.jar       ✅ SQLite JDBC Driver                     │
+│  lib\slf4j-api-2.0.9.jar            ✅ SLF4J API                               │
+│  lib\slf4j-simple-2.0.9.jar         ✅ SLF4J Implementation                    │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ FEATURES ─────────────────────────────────────────────────────────────────────┐
+│                                                                                │
+│  ✅ SQLite Database Integration                                               │
+│  ✅ Persistent Data Storage                                                   │
+│  ✅ Colorful Modern UI                                                        │
+│  ✅ Student Registration & Login                                              │
+│  ✅ Complaint Management System                                               │
+│  ✅ Admin Panel with Statistics                                               │
+│  ✅ Real-time Notifications                                                   │
+│  ✅ Auto-save to Database                                                     │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ DOCUMENTATION ────────────────────────────────────────────────────────────────┐
+│                                                                                │
+│  📄 DATABASE_INFO.md          - Complete database documentation               │
+│  📄 SQLITE_INTEGRATION.md     - Integration summary & guide                   │
+│  📄 README (this file)        - Quick reference                               │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+╔══════════════════════════════════════════════════════════════════════════════╗
+║  For detailed help, read: DATABASE_INFO.md or SQLITE_INTEGRATION.md          ║
+╚══════════════════════════════════════════════════════════════════════════════╝
