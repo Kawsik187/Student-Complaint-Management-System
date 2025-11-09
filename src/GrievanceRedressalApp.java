@@ -1637,6 +1637,14 @@ public class GrievanceRedressalApp extends JFrame {
         groupByCombo.setBackground(Color.WHITE);
         groupByCombo.setPreferredSize(new Dimension(120, 35));
         groupByCombo.setSelectedItem("None");
+        // Apply grouping automatically when selection changes
+        groupByCombo.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                String groupBy = (String) groupByCombo.getSelectedItem();
+                // Run on EDT to safely update the table model
+                SwingUtilities.invokeLater(() -> applyGrouping(adminTableModel, adminTable, groupBy));
+            }
+        });
         buttonPanel.add(groupByCombo);
 
         JButton applyGroupBtn = createStyledButton("📊 Apply", PRIMARY_COLOR);
@@ -1646,6 +1654,8 @@ public class GrievanceRedressalApp extends JFrame {
                 applyGrouping(adminTableModel, adminTable, groupBy);
             }
         });
+        // Make the apply button more compact so it remains visible alongside other controls
+        applyGroupBtn.setPreferredSize(new Dimension(100, 35));
         buttonPanel.add(applyGroupBtn);
 
         panel.add(buttonPanel, BorderLayout.SOUTH);
@@ -1881,21 +1891,22 @@ public class GrievanceRedressalApp extends JFrame {
                         model.setRowCount(0);
                         for (int i = 1; i < rows.size(); i++) {
                             String[] cols = rows.get(i);
-                            if (cols.length < 9) continue;
+                if (cols.length < 10) continue;
                             String id = cols[0];
                             String studentId = cols[1];
                             String title = cols[2];
                             String category = cols[4];
                             String priority = cols[6];
                             String status = cols[5];
-                            String date = cols[7];
-                            String assignedDept = cols[8];
+                String date = cols[7];
+                String resolved = cols[8] == null || cols[8].isEmpty() ? "-" : cols[8];
+                String assignedDept = cols[9];
 
                             Student student = system.getStudent(studentId);
                             String studentName = student != null ? student.getName() : studentId;
 
-                            model.addRow(new Object[] { id, studentName, title, category, priority, status, date, "-",
-                                    assignedDept.replace("_", " ") });
+                model.addRow(new Object[] { id, studentName, title, category, priority, status, date, resolved,
+                    assignedDept.replace("_", " ") });
                         }
                     });
                 } else {

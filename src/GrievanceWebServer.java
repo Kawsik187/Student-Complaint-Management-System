@@ -529,12 +529,34 @@ public class GrievanceWebServer {
             json.append("{");
             json.append("\"id\":\"").append(c.getComplaintId()).append("\",");
             json.append("\"studentId\":\"").append(c.getStudentId()).append("\",");
+            // Include student details when available so clients can show Name/Dept/Email/Contact
+            try {
+                Student s = system.getStudent(c.getStudentId());
+                if (s != null) {
+                    json.append("\"studentName\":\"").append(escapeJSON(s.getName())).append("\",");
+                    json.append("\"studentEmail\":\"").append(escapeJSON(s.getEmail())).append("\",");
+                    json.append("\"studentDepartment\":\"").append(escapeJSON(s.getDepartment())).append("\",");
+                    json.append("\"studentContact\":\"").append(escapeJSON(s.getContactNumber())).append("\",");
+                } else {
+                    json.append("\"studentName\":\"\",");
+                    json.append("\"studentEmail\":\"\",");
+                    json.append("\"studentDepartment\":\"\",");
+                    json.append("\"studentContact\":\"\",");
+                }
+            } catch (Exception ex) {
+                json.append("\"studentName\":\"\",");
+                json.append("\"studentEmail\":\"\",");
+                json.append("\"studentDepartment\":\"\",");
+                json.append("\"studentContact\":\"\",");
+            }
             json.append("\"title\":\"").append(escapeJSON(c.getTitle())).append("\",");
             json.append("\"description\":\"").append(escapeJSON(c.getDescription())).append("\",");
             json.append("\"category\":\"").append(c.getCategory()).append("\",");
             json.append("\"status\":\"").append(c.getStatus()).append("\",");
             json.append("\"priority\":\"").append(c.getPriorityString()).append("\",");
-            json.append("\"date\":\"").append(c.getSubmissionDate()).append("\"");
+            // Format date for client display (no 'T' or nanos)
+            DateTimeFormatter jsFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+            json.append("\"date\":\"").append(c.getSubmissionDate().format(jsFmt)).append("\"");
             json.append("}");
             if (i < complaints.size() - 1) json.append(",");
         }
@@ -562,9 +584,9 @@ public class GrievanceWebServer {
     // Simple TSV/CSV output for admin clients (easier parsing by desktop client)
     private static String complaintsToTSV(List<Complaint> complaints) {
         StringBuilder sb = new StringBuilder();
-        // Header
-        sb.append("id\tstudentId\ttitle\tdescription\tcategory\tstatus\tpriority\tdate\tassignedDepartment\n");
-        DateTimeFormatter fmt = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+        // Header (added resolution_date so clients can show resolved timestamps)
+        sb.append("id\tstudentId\ttitle\tdescription\tcategory\tstatus\tpriority\tdate\tresolution_date\tassignedDepartment\n");
+    DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
         for (Complaint c : complaints) {
             sb.append(escapeTSV(c.getComplaintId())).append('\t')
               .append(escapeTSV(c.getStudentId())).append('\t')
@@ -574,6 +596,7 @@ public class GrievanceWebServer {
               .append(escapeTSV(c.getStatus())).append('\t')
               .append(escapeTSV(c.getPriorityString())).append('\t')
               .append(escapeTSV(c.getSubmissionDate().format(fmt))).append('\t')
+              .append(escapeTSV(c.getResolutionDate() != null ? c.getResolutionDate().format(fmt) : "")).append('\t')
               .append(escapeTSV(c.getAssignedDepartment())).append('\n');
         }
         return sb.toString();
@@ -888,11 +911,13 @@ public class GrievanceWebServer {
 
     private static String getCSS() {
         return "* { margin: 0; padding: 0; box-sizing: border-box; }" +
-            "body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; }" +
-            "header { background: rgba(255,255,255,0.95); padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }" +
+            // Match desktop app background (light gray)
+            "body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #ecf0f1; min-height: 100vh; }" +
+            // Header uses a gradient similar to the desktop header (dark blue -> primary blue)
+            "header { background: linear-gradient(90deg, #34495e 0%, #3498db 100%); padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); color: white; }" +
             ".header-content { max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }" +
-            "header h1 { color: #667eea; font-size: 24px; }" +
-            "nav a { color: #667eea; text-decoration: none; margin-left: 20px; font-weight: 500; }" +
+            "header h1 { color: white; font-size: 24px; }" +
+            "nav a { color: white; text-decoration: none; margin-left: 20px; font-weight: 500; }" +
             ".container { max-width: 1200px; margin: 40px auto; padding: 20px; }" +
             ".hero { text-align: center; background: white; padding: 60px 40px; border-radius: 15px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); margin-bottom: 40px; }" +
             ".hero h1 { font-size: 42px; color: #333; margin-bottom: 20px; }" +
@@ -968,6 +993,19 @@ public class GrievanceWebServer {
             "            <span class='status-badge status-${c.status}'>${c.status.replace('_', ' ')}</span>" +
             "            <span><strong>Date:</strong> ${c.date}</span>" +
             "          </div>" +
+            "          <div class='complaint-details'>" +
+            "            <p><strong>Description:</strong></p>" +
+            "            <p>${c.description || 'No description'}</p>" +
+            "          </div>" +
+            "          <div class='complaint-actions'>" +
+            "            <button class='btn-info' onclick=\"toggleDetails('${c.id}')\">View Details</button>" +
+            "          </div>" +
+            "          <div id='details-${c.id}' style='display:none; padding:12px; border-top:1px solid #e0e0e0; margin-top:10px;'>" +
+            "            <p><strong>Name:</strong> ${c.studentName || 'Unknown'}</p>" +
+            "            <p><strong>Department:</strong> ${c.studentDepartment || 'Unknown'}</p>" +
+            "            <p><strong>Email:</strong> ${c.studentEmail || 'Unknown'}</p>" +
+            "            <p><strong>Contact:</strong> ${c.studentContact || 'Unknown'}</p>" +
+            "          </div>" +
             "        </div>" +
             "      `).join('');" +
             "    })" +
@@ -1009,6 +1047,7 @@ public class GrievanceWebServer {
             "        <p>${c.description || 'No description'}</p>" +
             "      </div>" +
             "      <div class='complaint-actions'>" +
+            "        <button class='btn-info' onclick=\"toggleDetails('${c.id}')\">View Details</button>" +
             "        <select class='status-select' id='status-${c.id}'>" +
             "          <option value='PENDING' ${c.status === 'PENDING' ? 'selected' : ''}>Pending</option>" +
             "          <option value='IN_PROGRESS' ${c.status === 'IN_PROGRESS' ? 'selected' : ''}>In Progress</option>" +
@@ -1018,6 +1057,12 @@ public class GrievanceWebServer {
             "        <button class='btn-success' onclick=\"updateStatus('${c.id}')\">Update Status</button>" +
             "        <button class='btn-danger' onclick=\"deleteComplaint('${c.id}')\">Delete</button>" +
             "      </div>" +
+            "      <div id='details-${c.id}' style='display:none; padding:12px; border-top:1px solid #e0e0e0; margin-top:10px;'>" +
+            "            <p><strong>Name:</strong> ${c.studentName || 'Unknown'}</p>" +
+            "            <p><strong>Department:</strong> ${c.studentDepartment || 'Unknown'}</p>" +
+            "            <p><strong>Email:</strong> ${c.studentEmail || 'Unknown'}</p>" +
+            "            <p><strong>Contact:</strong> ${c.studentContact || 'Unknown'}</p>" +
+            "          </div>" +
             "    </div>" +
             "  `).join('');" +
             "}" +
@@ -1068,6 +1113,11 @@ public class GrievanceWebServer {
             "    }" +
             "  })" +
             "  .catch(err => alert('Error deleting complaint'));" +
+            "}" +
+            "function toggleDetails(id) {" +
+            "  const el = document.getElementById('details-' + id);" +
+            "  if (!el) return;" +
+            "  el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none';" +
             "}" +
             "function loadUsers() {" +
             "  fetch('/api/all-students', { headers: { 'X-Admin-Token': 'local-admin-secret-please-change' } })" +
