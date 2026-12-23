@@ -11,7 +11,9 @@ public class GrievanceWebServer {
     private static final int PORT = Integer.getInteger("grievance.port", 8080);
     private static HttpServer server;
     private static GrievanceRedressalSystem system;
-    private static final Map<String,String> sessions = new HashMap<>();
+    private static boolean hosted;
+    private record Session(String user, long expiry) {}
+    private static final Map<String,Session> sessions = new HashMap<>();
 
     public static void main(String[] args) {
         try {
@@ -22,8 +24,13 @@ public class GrievanceWebServer {
     }
 
     public static void startWebServer() throws IOException {
-        server = HttpServer.create(new InetSocketAddress(System.getProperty("grievance.host","0.0.0.0"), PORT), 0);
-        system = new GrievanceRedressalSystem();
+        startWebServer(new GrievanceRedressalSystem(),PORT,false);
+    }
+
+    static void startWebServer(GrievanceRedressalSystem backend, int port, boolean cloud) throws IOException {
+        hosted = cloud;
+        system = backend;
+        server = HttpServer.create(new InetSocketAddress(System.getProperty("grievance.host","0.0.0.0"),port),0);
         server.createContext("/", GrievanceWebServer::handle);
         server.start();
         System.out.println("Campus desk running at http://localhost:" + port());
@@ -69,11 +76,15 @@ public class GrievanceWebServer {
         String sid = Arrays.stream(Objects.toString(x.getRequestHeaders().getFirst("Cookie"), "").split(";"))
                 .map(String::trim).filter(s -> s.startsWith("sessionId="))
                 .map(s -> s.substring(10)).findFirst().orElse("");
-        String user = sessions.get(sid);
+        long now = System.currentTimeMillis();
+        sessions.values().removeIf(session -> session.expiry() <= now);
+        Session session = sessions.get(sid);
+        String user = session == null ? null : session.user();
         boolean admin = "ADMIN".equals(user);
         boolean post = "POST".equals(x.getRequestMethod());
         String dashboard = admin ? "/admin-dashboard" : "/student-dashboard";
         switch (path) {
+            case "/healthz": sendResponse(x,200,"{\"ok\":true}"); return;
             case "/app.css": asset(x, "app.css", "text/css"); return;
             case "/app.js": asset(x, "app.js", "text/javascript"); return;
             case "/", "/login", "/register":
@@ -98,21 +109,22 @@ public class GrievanceWebServer {
         Map<String,String> data = post ? parseFormData(getRequestBody(x)) : Map.of();
         String id = data.getOrDefault("studentId","").strip();
         String password = data.getOrDefault("password","");
-        if (!path.equals("/api/options") && !path.equals("/api/logout")) system.loadData();
+
         switch (path) {
             case "/api/options":
-                sendResponse(x, 200, "{\"categories\":" + array(Arrays.asList(GrievanceRedressalSystem.CATEGORIES))
+                sendResponse(x, 200, "{\"role\":" + quote(user==null ? "" : admin ? "admin" : "student") + ",\"categories\":" + array(Arrays.asList(GrievanceRedressalSystem.CATEGORIES))
                         + ",\"departments\":" + array(Arrays.asList(GrievanceRedressalSystem.DEPARTMENTS))
                         + ",\"statuses\":" + array(Arrays.asList(GrievanceRedressalSystem.STATUSES))
                         + ",\"priorities\":" + Arrays.stream(GrievanceRedressalSystem.CATEGORIES)
                             .map(Complaint::determinePriority).toList() + "}");
                 return;
             case "/api/login":
+                if (!"ADMIN".equals(id)) system.loadData(id, true);
                 if ("ADMIN".equals(id) ? system.authenticateAdmin(password) : system.authenticateStudent(id,password)) {
                     sessions.remove(sid);
                     String key = UUID.randomUUID().toString();
-                    sessions.put(key,id);
-                    x.getResponseHeaders().add("Set-Cookie","sessionId=" + key + "; Path=/; HttpOnly; SameSite=Lax");
+                    sessions.put(key,new Session(id,now + 8*60*60*1000L));
+                    x.getResponseHeaders().add("Set-Cookie","sessionId=" + key + "; Path=/; HttpOnly; SameSite=Lax" + (hosted ? "; Secure" : ""));
                     redirect(x, "ADMIN".equals(id) ? "/admin-dashboard" : "/student-dashboard");
                 } else redirect(x, "/login?error=credentials");
                 return;
@@ -122,6 +134,7 @@ public class GrievanceWebServer {
                 redirect(x,"/login");
                 return;
             case "/api/register":
+                system.loadData(id,true);
                 system.registerStudent(id, field(data,"name"), field(data,"email"), field(data,"department"),
                         field(data,"contactNumber"), password);
                 redirect(x,"/login?registered=1");
@@ -131,6 +144,7 @@ public class GrievanceWebServer {
             sendResponse(x,401,"{\"error\":\"Sign in again to continue.\"}");
             return;
         }
+        system.loadData(admin ? null : user,false);
         if (!admin) {
             switch (path) {
                 case "/api/submit-complaint":
@@ -166,6 +180,10 @@ public class GrievanceWebServer {
     }
 
     private static void redirect(HttpExchange x, String url) throws IOException {
+        if ("application/json".equals(x.getRequestHeaders().getFirst("Accept"))) {
+            sendResponse(x,200,"{\"redirect\":"+quote(url)+"}");
+            return;
+        }
         x.getResponseHeaders().set("Location",url);
         x.sendResponseHeaders(303,-1);
     }
@@ -190,14 +208,9 @@ public class GrievanceWebServer {
         return out.toString();
     }
     private static String getRequestBody(HttpExchange exchange) throws IOException {
-        InputStreamReader isr = new InputStreamReader(exchange.getRequestBody(), StandardCharsets.UTF_8);
-        BufferedReader br = new BufferedReader(isr);
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = br.readLine()) != null) {
-            sb.append(line);
-        }
-        return sb.toString();
+        byte[] bytes = exchange.getRequestBody().readNBytes(65537);
+        if (bytes.length > 65536) throw new IllegalArgumentException("Request too large");
+        return new String(bytes,StandardCharsets.UTF_8);
     }
 
     private static Map<String, String> parseFormData(String formData) {

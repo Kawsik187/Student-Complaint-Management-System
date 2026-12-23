@@ -14,14 +14,23 @@ function notice(text,error=false) {
   $('#notice').textContent = text;
 }
 async function request(api,data) {
-  const res = await fetch('/api/'+api, data ? {method:'POST',body:new URLSearchParams(data)} : {});
+  const res = await fetch('/api/'+api, {
+    headers:{Accept:'application/json'},
+    ...(data ? {method:'POST',body:new URLSearchParams(data)} : {})
+  });
   if (res.redirected) {
     location.assign(res.url);
     return;
   }
   if (res.status===401) location.assign('/login');
+  if (!res.headers.get('content-type')?.includes('application/json'))
+    throw Error('The server is starting or unavailable. Please try again shortly.');
   const result = await res.json();
   if (!res.ok) throw Error(result.error || 'Please retry');
+  if (result.redirect) {
+    location.assign(result.redirect);
+    return;
+  }
   return result;
 }
 function form(action,fields,submit,cancel='') {
@@ -144,7 +153,7 @@ function exportCsv() {
 }
 async function dashboard() {
   $('#nav').innerHTML = '<button id="profile">'+(admin?'Students':'My profile')+'</button>'+
-    (admin?'':'<button id="updates">Notifications</button>')+'<a class="button" href="/api/logout">Sign out</a>';
+    (admin?'':'<button id="updates">Notifications</button>')+'<button id="logout">Sign out</button>';
   page.innerHTML = `<div class="line"><h1>${admin?'Complaint queue':'My complaints'}</h1>
     <div class="actions"><button id="refresh">Refresh</button><button id="export">Export CSV</button>
     ${admin?'':'<a class="button primary" href="/submit-complaint">New complaint</a>'}</div></div>
@@ -154,6 +163,7 @@ async function dashboard() {
       `<select id="${key}" aria-label="${key}"><option value="">All ${['statuses','categories','priorities'][i]}</option>${options(values)}</select>`).join('')}
     <button id="clear">Clear</button></div>
     <p id="count" aria-live="polite"></p><div class="list" id="list"></div>`;
+  $('#logout').onclick = () => request('logout',{});
   $('#profile').onclick = directory;
   if (!admin) $('#updates').onclick = async () => show('Notifications',(await request('notifications')).map(entry).join('') || 'No notifications yet');
   $('.filters').oninput = filter;
@@ -175,10 +185,22 @@ window.addEventListener('unhandledrejection',event => notice(event.reason.messag
 window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(); });
 async function init() {
   config = await request('options');
+  const dashboardPath = config.role==='admin' ? '/admin-dashboard' : '/student-dashboard';
+  const protectedPage = path.endsWith('-dashboard') || path==='/submit-complaint';
+  if (!config.role && protectedPage) return location.replace('/login');
+  if (config.role && path!==dashboardPath && !(path==='/submit-complaint' && config.role==='student'))
+    return location.replace(dashboardPath);
   if (path==='/register') register();
   else if (path==='/submit-complaint') submitPage();
   else if (path.endsWith('-dashboard')) await dashboard();
   else signIn();
   document.title = $('h1,h2').textContent+' · Campus desk';
 }
-init();
+init().catch(error => {
+  page.textContent = '';
+  notice(error.message,true);
+  const retry = document.createElement('button');
+  retry.textContent = 'Retry';
+  retry.onclick = () => location.reload();
+  page.append(retry);
+});

@@ -1,0 +1,10 @@
+**
+!src/
+!src/GrievanceRedressalApp.java
+!src/GrievanceWebServer.java
+!src/web/
+!src/web/index.html
+!src/web/app.css
+!src/web/app.js
+!cloud/
+!cloud/*.java

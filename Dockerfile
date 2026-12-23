@@ -1,29 +1,15 @@
-## Dockerfile for Complaint Management System for Students
-# Builds and runs the embedded Java web server
-
-FROM eclipse-temurin:17-jdk-alpine AS build
-
+# syntax=docker/dockerfile:1
+FROM eclipse-temurin:17-jdk AS build
 WORKDIR /app
+ADD --checksum=sha256:dd0ce1b55a3ed2080cb70f9c655850cda86c206862310009dcb5e5c95265a5e0 https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar /app/gson.jar
+COPY src/GrievanceRedressalApp.java src/GrievanceWebServer.java cloud/*.java ./
+RUN mkdir classes && javac -encoding UTF-8 -cp gson.jar -d classes *.java
 
-# Copy source and libs
-COPY src/ ./src/
-COPY lib/ ./lib/
-
-# Compile sources
-RUN mkdir -p classes
-RUN javac -encoding UTF-8 -cp ".:lib/*" -d classes $(find src -name "*.java")
-
-# Runtime image
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:17-jre
 WORKDIR /app
 COPY --from=build /app/classes ./classes
-COPY src/web ./classes/web
-COPY lib ./lib
-
-ENV DB_PATH=/data/grievance.db
-EXPOSE 8080
-
-RUN mkdir -p /data
-VOLUME ["/data"]
-
-CMD ["sh", "-c", "java -cp \"classes:lib/*\" GrievanceWebServer"]
+COPY --from=build --chmod=644 /app/gson.jar ./gson.jar
+COPY src/web/index.html src/web/app.js src/web/app.css ./classes/web/
+USER 10001
+EXPOSE 10000
+CMD ["java","-Djava.awt.headless=true","-cp","classes:gson.jar","CloudServer"]

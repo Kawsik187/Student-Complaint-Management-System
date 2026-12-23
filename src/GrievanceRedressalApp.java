@@ -214,13 +214,50 @@ class GrievanceException extends Exception {
     }
 }
 
-// System Backend with SQLite Database
+interface CampusStore extends AutoCloseable {
+    record Result(int changed, List<Map<String,String>> rows) {}
+    Result execute(String sql, Object... args) throws SQLException;
+    default void close() throws SQLException {}
+}
+
+class LocalStore implements CampusStore {
+    private final Connection conn;
+
+    LocalStore() throws SQLException {
+        conn = DriverManager.getConnection("jdbc:sqlite:" + System.getProperty("grievance.db","grievance.db"));
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("PRAGMA busy_timeout=5000");
+            stmt.execute("PRAGMA journal_mode=WAL");
+            stmt.execute("PRAGMA synchronous=NORMAL");
+        }
+    }
+
+    public Result execute(String sql, Object... args) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            for (int i=0; i<args.length; i++) stmt.setObject(i+1,args[i]);
+            if (!stmt.execute()) return new Result(stmt.getUpdateCount(),List.of());
+            List<Map<String,String>> rows = new ArrayList<>();
+            try (ResultSet rs = stmt.getResultSet()) {
+                ResultSetMetaData columns = rs.getMetaData();
+                while (rs.next()) {
+                    Map<String,String> row = new HashMap<>();
+                    for (int i=1; i<=columns.getColumnCount(); i++)
+                        row.put(columns.getColumnLabel(i),rs.getString(i));
+                    rows.add(row);
+                }
+            }
+            return new Result(0,rows);
+        }
+    }
+
+    public void close() throws SQLException { conn.close(); }
+}
+
 class GrievanceRedressalSystem {
     private Map<String, Student> students;
     private Map<String, Complaint> complaints;
     private final Map<String,List<String>> notifications = new HashMap<>();
-    private static final String DB_URL = "jdbc:sqlite:" + System.getProperty("grievance.db","grievance.db");
-    private static final String ADMIN_PASSWORD_HASH = hashPassword("admin123");
+    private final String adminHash;
     static final String[] CATEGORIES = {"ACADEMIC", "INFRASTRUCTURE", "FACILITIES", "HOSTEL", "LIBRARY",
             "TRANSPORT", "CANTEEN", "SPORTS", "ADMINISTRATIVE", "FINANCIAL", "HARASSMENT",
             "DISCRIMINATION", "SAFETY", "OTHER"};
@@ -239,35 +276,28 @@ class GrievanceRedressalSystem {
             "M.E. Applied Electronics",
             "MBA"
         };
-    private Connection conn;
+    private final CampusStore store;
+
+    private static LocalStore local() {
+        try { return new LocalStore(); }
+        catch (SQLException e) { throw new IllegalStateException("Cannot open local SQLite database",e); }
+    }
 
     public GrievanceRedressalSystem() {
+        this(local(),"admin123");
+    }
+
+    GrievanceRedressalSystem(CampusStore store, String password) {
+        this.store = store;
+        adminHash = hashPassword(password);
         students = new HashMap<>();
         complaints = new HashMap<>();
-
         initializeDatabase();
-        loadData();
+        if (store instanceof LocalStore) loadData();
     }
 
     private void initializeDatabase() {
         try {
-            // Load SQLite JDBC driver
-            Class.forName("org.sqlite.JDBC");
-
-            // Create database connection
-            conn = DriverManager.getConnection(DB_URL);
-            // Improve concurrency when both desktop and web server access the same SQLite file
-            try (Statement pragma = conn.createStatement()) {
-                pragma.execute("PRAGMA journal_mode=WAL;");
-                pragma.execute("PRAGMA synchronous=NORMAL;");
-                pragma.execute("PRAGMA busy_timeout=5000;");
-            } catch (SQLException e) {
-                System.err.println("Warning: could not set PRAGMA: " + e.getMessage());
-            }
-
-            // Create tables if they don't exist
-            Statement stmt = conn.createStatement();
-
             // Students table
             String createStudentsTable = "CREATE TABLE IF NOT EXISTS students (" +
                     "student_id TEXT PRIMARY KEY," +
@@ -276,7 +306,7 @@ class GrievanceRedressalSystem {
                     "department TEXT NOT NULL," +
                     "contact_number TEXT NOT NULL," +
                     "password_hash TEXT NOT NULL)";
-            stmt.execute(createStudentsTable);
+            store.execute(createStudentsTable);
 
             // Complaints table
             String createComplaintsTable = "CREATE TABLE IF NOT EXISTS complaints (" +
@@ -294,18 +324,13 @@ class GrievanceRedressalSystem {
                     "priority INTEGER NOT NULL," +
                     "feedback TEXT," +
                     "FOREIGN KEY(student_id) REFERENCES students(student_id))";
-            stmt.execute(createComplaintsTable);
+            store.execute(createComplaintsTable);
 
-            // Add columns if they don't exist (for existing databases)
-            try {
-                stmt.execute("ALTER TABLE complaints ADD COLUMN student_name TEXT");
-            } catch (SQLException e) {
-                // Column already exists, ignore
-            }
-            try {
-                stmt.execute("ALTER TABLE complaints ADD COLUMN student_department TEXT");
-            } catch (SQLException e) {
-                // Column already exists, ignore
+            if (store instanceof LocalStore) {
+                var columns = store.execute("PRAGMA table_info(complaints)").rows();
+                for (String column : List.of("student_name","student_department"))
+                    if (columns.stream().noneMatch(row -> column.equals(row.get("name"))))
+                        store.execute("ALTER TABLE complaints ADD COLUMN " + column + " TEXT");
             }
 
             // Notifications table
@@ -315,18 +340,16 @@ class GrievanceRedressalSystem {
                     "message TEXT NOT NULL," +
                     "timestamp TEXT NOT NULL," +
                     "FOREIGN KEY(student_id) REFERENCES students(student_id))";
-            stmt.execute(createNotificationsTable);
+            store.execute(createNotificationsTable);
 
-            stmt.execute("CREATE TABLE IF NOT EXISTS case_sequence (id INTEGER PRIMARY KEY, last_number INTEGER NOT NULL)");
-            stmt.execute("INSERT OR IGNORE INTO case_sequence VALUES (1,0)");
-            stmt.execute("UPDATE case_sequence SET last_number=max(last_number, " +
+            store.execute("CREATE TABLE IF NOT EXISTS case_sequence (id INTEGER PRIMARY KEY, last_number INTEGER NOT NULL)");
+            store.execute("INSERT OR IGNORE INTO case_sequence VALUES (1,0)");
+            store.execute("UPDATE case_sequence SET last_number=max(last_number, " +
                     "(SELECT coalesce(max(cast(substr(complaint_id,2) AS integer)),0) FROM complaints)) WHERE id=1");
-            stmt.close();
+
 
             System.out.println("✅ Database initialized successfully!");
 
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("The SQLite driver is missing from the classpath.",e);
         } catch (SQLException e) {
             throw new IllegalStateException("Could not open the complaint database.",e);
         }
@@ -350,84 +373,83 @@ class GrievanceRedressalSystem {
     }
 
     void loadData() {
-        try (Statement stmt = conn.createStatement()) {
+        loadData(null,false);
+    }
+
+    void loadData(String accountId, boolean accountOnly) {
+        String filter = accountId==null ? "" : " WHERE student_id=?";
+        Object[] args = accountId==null ? new Object[0] : new Object[]{accountId};
+        try {
             students.clear();
             complaints.clear();
             notifications.clear();
             // Load students from database
             String selectStudents = "SELECT * FROM students";
-            ResultSet rs = stmt.executeQuery(selectStudents);
-
-            while (rs.next()) {
+            for (var rs : store.execute(selectStudents+filter,args).rows()) {
                 Student student = new Student(
-                        rs.getString("student_id"),
-                        rs.getString("name"),
-                        rs.getString("email"),
-                        rs.getString("department"),
-                        rs.getString("contact_number"),
-                        rs.getString("password_hash"));
+                        rs.get("student_id"),
+                        rs.get("name"),
+                        rs.get("email"),
+                        rs.get("department"),
+                        rs.get("contact_number"),
+                        rs.get("password_hash"));
                 students.put(student.getStudentId(), student);
             }
-            rs.close();
 
+            if (accountOnly) return;
             // Load complaints from database
             String selectComplaints = "SELECT * FROM complaints";
-            rs = stmt.executeQuery(selectComplaints);
-
-            while (rs.next()) {
-                String complaintId = rs.getString("complaint_id");
-                String studentId = rs.getString("student_id");
-                String title = rs.getString("title");
-                String description = rs.getString("description");
-                String category = rs.getString("category");
+            for (var rs : store.execute(selectComplaints+filter,args).rows()) {
+                String complaintId = rs.get("complaint_id");
+                String studentId = rs.get("student_id");
+                String title = rs.get("title");
+                String description = rs.get("description");
+                String category = rs.get("category");
 
                 Complaint complaint = new Complaint(complaintId, studentId, title, description, category);
 
                 // Set status
-                complaint.setStatus(rs.getString("status"));
+                complaint.setStatus(rs.get("status"));
 
                 // Set feedback if exists
-                String feedback = rs.getString("feedback");
+                String feedback = rs.get("feedback");
                 if (feedback != null) {
                     complaint.setFeedback(feedback);
                 }
 
                 // Set submission date from database (don't use current time!)
-                String submissionDateStr = rs.getString("submission_date");
+                String submissionDateStr = rs.get("submission_date");
                 if (submissionDateStr != null) {
                     complaint.setSubmissionDate(
                             LocalDateTime.parse(submissionDateStr, DateTimeFormatter.ISO_LOCAL_DATE_TIME));
                 }
 
                 // Set resolution date from database if exists
-                String resolutionDateStr = rs.getString("resolution_date");
+                String resolutionDateStr = rs.get("resolution_date");
                 if (resolutionDateStr != null && !resolutionDateStr.isEmpty()) {
                     complaint.setResolutionDate(
                             LocalDateTime.parse(resolutionDateStr, DateTimeFormatter.ISO_LOCAL_DATE_TIME));
                 }
 
                 // Set priority from database
-                complaint.setPriority(rs.getInt("priority"));
+                complaint.setPriority(Integer.parseInt(rs.get("priority")));
 
                 // Set assigned department from database
-                complaint.setAssignedDepartment(rs.getString("assigned_department"));
+                complaint.setAssignedDepartment(rs.get("assigned_department"));
 
                 complaints.put(complaintId, complaint);
 
             }
-            rs.close();
 
+            if (accountId==null && !(store instanceof LocalStore)) return;
             // Load notifications from database
-            String selectNotifications = "SELECT * FROM notifications ORDER BY timestamp DESC, id DESC";
-            rs = stmt.executeQuery(selectNotifications);
-
-            while (rs.next()) {
-                String notification = "[" + rs.getString("timestamp") + "] " +
-                        rs.getString("student_id") + ": " +
-                        rs.getString("message");
-                notifications.computeIfAbsent(rs.getString("student_id"), key -> new ArrayList<>()).add(notification);
+            String selectNotifications = "SELECT * FROM notifications"+filter+" ORDER BY timestamp DESC, id DESC";
+            for (var rs : store.execute(selectNotifications,args).rows()) {
+                String notification = "[" + rs.get("timestamp") + "] " +
+                        rs.get("student_id") + ": " +
+                        rs.get("message");
+                notifications.computeIfAbsent(rs.get("student_id"), key -> new ArrayList<>()).add(notification);
             }
-            rs.close();
         } catch (SQLException e) {
             throw new IllegalStateException("Could not refresh records", e);
         }
@@ -443,7 +465,9 @@ class GrievanceRedressalSystem {
             throw new GrievanceException("Student with ID " + studentId + " already exists.");
         }
 
-        String passwordHash = hashPassword(password);
+        byte[] salt = new byte[16];
+        new java.security.SecureRandom().nextBytes(salt);
+        String passwordHash = studentHash(password,salt);
         Student student = new Student(studentId, name, email, department, contactNumber, passwordHash);
 
         try {
@@ -451,18 +475,15 @@ class GrievanceRedressalSystem {
             String insertSQL = "INSERT INTO students (student_id, name, email, department, contact_number, password_hash) "
                     +
                     "VALUES (?, ?, ?, ?, ?, ?)";
-            PreparedStatement pstmt = conn.prepareStatement(insertSQL);
-            pstmt.setString(1, studentId);
-            pstmt.setString(2, name);
-            pstmt.setString(3, email);
-            pstmt.setString(4, department);
-            pstmt.setString(5, contactNumber);
-            pstmt.setString(6, passwordHash);
-            pstmt.executeUpdate();
-            pstmt.close();
+            store.execute(insertSQL, studentId,
+                    name,
+                    email,
+                    department,
+                    contactNumber,
+                    passwordHash);
 
             students.put(studentId, student);
-            System.out.println("✅ Student registered: " + studentId);
+
 
         } catch (SQLException e) {
             throw new GrievanceException("Error saving student data: " + e.getMessage());
@@ -473,11 +494,28 @@ class GrievanceRedressalSystem {
         Student student = students.get(studentId);
         if (student == null)
             return false;
-        return student.getPasswordHash().equals(hashPassword(password));
+        String stored = student.getPasswordHash();
+        if (!stored.startsWith("pbkdf2$")) return stored.equals(hashPassword(password)); // Existing offline accounts
+        String actual = studentHash(password,Base64.getDecoder().decode(stored.split("[$]")[1]));
+        return MessageDigest.isEqual(stored.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                actual.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static String studentHash(String password,byte[] salt) {
+        var spec = new javax.crypto.spec.PBEKeySpec(password.toCharArray(),salt,600000,256);
+        try {
+            byte[] derived = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec).getEncoded();
+            return "pbkdf2$"+Base64.getEncoder().encodeToString(salt)+"$"+Base64.getEncoder().encodeToString(derived);
+        } catch (java.security.GeneralSecurityException ex) {
+            throw new IllegalStateException("Password storage unavailable",ex);
+        } finally {
+            spec.clearPassword();
+        }
     }
 
     public boolean authenticateAdmin(String password) {
-        return ADMIN_PASSWORD_HASH.equals(hashPassword(password));
+        return adminHash.equals(hashPassword(password));
     }
 
     public String submitComplaint(String studentId, String title, String description, String category)
@@ -496,10 +534,10 @@ class GrievanceRedressalSystem {
 
         Student student = students.get(studentId);
         String complaintId;
-        try (Statement stmt = conn.createStatement();
-             ResultSet row = stmt.executeQuery("UPDATE case_sequence SET last_number=last_number+1 WHERE id=1 RETURNING last_number")) {
-            row.next();
-            complaintId = String.format(Locale.ROOT, "C%03d", row.getLong(1));
+        try {
+            var row = store.execute("UPDATE case_sequence SET last_number=last_number+1 WHERE id=1 RETURNING last_number")
+                    .rows().get(0);
+            complaintId = String.format(Locale.ROOT, "C%03d", Long.parseLong(row.get("last_number")));
         } catch (SQLException ex) {
             throw new GrievanceException("Could not allocate a case number. Please retry.");
         }
@@ -511,20 +549,17 @@ class GrievanceRedressalSystem {
             String insertSQL = "INSERT INTO complaints (complaint_id, student_id, student_name, student_department, " +
                     "title, description, category, assigned_department, status, submission_date, priority) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            PreparedStatement pstmt = conn.prepareStatement(insertSQL);
-            pstmt.setString(1, complaintId);
-            pstmt.setString(2, studentId);
-            pstmt.setString(3, student.getName());
-            pstmt.setString(4, student.getDepartment());
-            pstmt.setString(5, title);
-            pstmt.setString(6, description);
-            pstmt.setString(7, category);
-            pstmt.setString(8, complaint.getAssignedDepartment());
-            pstmt.setString(9, complaint.getStatus());
-            pstmt.setString(10, complaint.getSubmissionDate().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
-            pstmt.setInt(11, complaint.getPriority());
-            pstmt.executeUpdate();
-            pstmt.close();
+            store.execute(insertSQL, complaintId,
+                    studentId,
+                    student.getName(),
+                    student.getDepartment(),
+                    title,
+                    description,
+                    category,
+                    complaint.getAssignedDepartment(),
+                    complaint.getStatus(),
+                    complaint.getSubmissionDate().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                    complaint.getPriority());
 
             complaints.put(complaintId, complaint);
             sendNotification(studentId, "Your complaint " + complaintId + " has been submitted successfully.");
@@ -567,13 +602,10 @@ class GrievanceRedressalSystem {
         if (status.equals("RESOLVED") && resolved == null) resolved = LocalDateTime.now();
         if (!status.equals("RESOLVED") && !status.equals("CLOSED")) resolved = null;
         if (feedback == null) feedback = complaint.getFeedback();
-        try (PreparedStatement stmt = conn.prepareStatement(
-                "UPDATE complaints SET status=?, feedback=?, resolution_date=? WHERE complaint_id=?")) {
-            stmt.setString(1, status);
-            stmt.setString(2, feedback);
-            stmt.setString(3, resolved == null ? null : resolved.toString());
-            stmt.setString(4, complaintId);
-            if (stmt.executeUpdate() != 1) throw new IllegalArgumentException("This complaint no longer exists.");
+        try {
+            int changed = store.execute("UPDATE complaints SET status=?, feedback=?, resolution_date=? WHERE complaint_id=?",
+                    status, feedback, resolved == null ? null : resolved.toString(), complaintId).changed();
+            if (changed != 1) throw new IllegalArgumentException("This complaint no longer exists.");
             complaint.setStatus(status);
             complaint.setFeedback(feedback);
             complaint.setResolutionDate(resolved);
@@ -591,12 +623,9 @@ class GrievanceRedressalSystem {
         try {
             // Insert into database
             String insertSQL = "INSERT INTO notifications (student_id, message, timestamp) VALUES (?, ?, ?)";
-            PreparedStatement pstmt = conn.prepareStatement(insertSQL);
-            pstmt.setString(1, studentId);
-            pstmt.setString(2, message);
-            pstmt.setString(3, timestamp);
-            pstmt.executeUpdate();
-            pstmt.close();
+            store.execute(insertSQL, studentId,
+                    message,
+                    timestamp);
 
         } catch (SQLException e) {
             System.err.println("❌ Error saving notification: " + e.getMessage());
@@ -633,10 +662,7 @@ class GrievanceRedressalSystem {
         try {
             // Delete from database
             String deleteSQL = "DELETE FROM complaints WHERE complaint_id = ?";
-            PreparedStatement pstmt = conn.prepareStatement(deleteSQL);
-            pstmt.setString(1, complaintId);
-            int rows = pstmt.executeUpdate();
-            pstmt.close();
+            int rows = store.execute(deleteSQL,complaintId).changed();
 
             if (rows > 0) {
                 // Remove from memory
@@ -655,10 +681,7 @@ class GrievanceRedressalSystem {
 
     public void closeConnection() {
         try {
-            if (conn != null && !conn.isClosed()) {
-                conn.close();
-                System.out.println("✅ Database connection closed");
-            }
+            store.close();
         } catch (SQLException e) {
             System.err.println("❌ Error closing database: " + e.getMessage());
         }
