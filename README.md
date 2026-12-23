@@ -1,60 +1,35 @@
-# Complaint Management System for Students
+# Campus Desk
 
-This repository contains a hybrid Java application: an embedded web server (student-facing UI) and a Swing desktop administrative client. Students can register, log in, submit complaints, and track status. Administrators can review, update, and export complaints.
+Students submit and track complaints. Administrators review cases and respond through the desktop app or web portal. Both use the same SQLite database at `src/grievance.db`.
 
-## Quickstart (Windows PowerShell)
+## Windows setup
 
-1. Compile (non-interactive):
+Install **JDK 17** and place these JARs in the project's `lib/` folder if missing.
 
-```powershell
-Set-Location 'C:\Users\kawsi\IdeaProjects\javagrievance'
-cmd.exe /c "set NO_PAUSE=1 & .\compile-all.bat"
-```
+- [SQLite JDBC 3.46.1.0](https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.46.1.0/sqlite-jdbc-3.46.1.0.jar)
+- [SLF4J API 2.0.9](https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.9/slf4j-api-2.0.9.jar)
+- [SLF4J Simple 2.0.9](https://repo.maven.apache.org/maven2/org/slf4j/slf4j-simple/2.0.9/slf4j-simple-2.0.9.jar)
 
-2. Run the web server:
-
-```powershell
-.\run-web.bat
-```
-
-3. Run the desktop admin app:
+From the project root in PowerShell, compile and start the desktop app.
 
 ```powershell
+.\compile.bat
 .\run-desktop.bat
 ```
 
-4. Open the student UI in a browser: http://localhost:8080
-
-## Recommended GitHub upload steps
-
-Option A — using GitHub CLI (`gh`) (easiest):
+To start the web portal on this computer only, run the following command and open [http://127.0.0.1:8080](http://127.0.0.1:8080). Press **Ctrl+C** to stop it.
 
 ```powershell
-cd C:\Users\kawsi\IdeaProjects\javagrievance
-git init
-git add .
-git commit -m "Initial commit: Complaint Management System for Students"
-gh auth login            # if not already authenticated
-gh repo create my-repo --public --source=. --remote=origin --push
+java "-Dgrievance.host=127.0.0.1" "-Dgrievance.db=src/grievance.db" -cp "src;lib/*" GrievanceWebServer
 ```
 
-Option B — manual (HTTPS or SSH):
+## Demo accounts
 
-```powershell
-cd C:\Users\kawsi\IdeaProjects\javagrievance
-git init
-git add .
-git commit -m "Initial commit: Complaint Management System for Students"
-# create a new repo on GitHub via the website, then:
-git branch -M main
-git remote add origin https://github.com/<your-username>/<repo-name>.git
-git push -u origin main
-```
+| Role | ID | Password |
+| --- | --- | --- |
+| Administrator | `ADMIN` | `admin123` |
+| Student | `S001` | `pass123` |
 
-Notes:
-- Do not commit `grievance.db` — it is listed in `.gitignore`.
-- If pushing over HTTPS, you'll need Git credentials or a Personal Access Token (PAT). For SSH, set up an SSH key and add it to GitHub.
+The desktop app creates the sample student only when the student table is empty. You can also register a new student.
 
-## Next steps I can do for you
-- Create the remote repo using `gh` if you give me the desired repo name (I cannot authenticate for you). 
-- Run the Git commands locally here if you authorize me to run terminal commands (I will not be able to push without your credentials).
+**Keep demos local.** The administrator password is hard-coded, and the web and hybrid launchers listen on all network interfaces by default.
