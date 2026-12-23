@@ -36,7 +36,13 @@ copy "src\GrievanceRedressalApp.java" "%DIST_DIR%\src\" >nul
 
 :: Copy compiled classes
 echo [4/6] Copying compiled classes...
-copy "*.class" "%DIST_DIR%\" >nul 2>&1
+copy "src\*.class" "%DIST_DIR%\src\" >nul 2>&1
+
+mkdir "%DIST_DIR%\src\web"
+copy "src\web\*" "%DIST_DIR%\src\web\" >nul
+copy "run-desktop.bat" "%DIST_DIR%\" >nul
+copy "run-web.bat" "%DIST_DIR%\" >nul
+copy "run-hybrid.bat" "%DIST_DIR%\" >nul
 
 :: Copy library files
 echo [5/6] Copying libraries...

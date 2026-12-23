@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Campus desk · Student complaints</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header><nav>
+  <a class="brand" href="/"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#405d30"/><path d="M6 13L16 7L26 13H6M10 16V22M16 16V22M22 16V22M6 25H26" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="2"/></svg>Campus desk</a>
+  <div id="nav"></div>
+</nav></header>
+<main>
+  <div id="notice" role="status"></div>
+  <div id="page">Loading…</div>
+</main>
+<dialog aria-labelledby="dialogTitle"><button class="close" aria-label="Close">×</button><section></section><p role="alert"></p></dialog>
+<template id="intro">
+  <section class="intro">
+    <svg class="campus" viewBox="0 0 480 144" aria-hidden="true">
+      <circle cx="350" cy="54" r="44" fill="#ebba6a"/>
+      <path fill="#c1cfac" d="M0 130 Q100 58 196 112 Q280 56 400 96 Q440 100 480 70V144H0"/>
+      <g fill="#f9f7ec" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <path d="M76 136V82H402V136Z M158 136V60H320V136Z M144 60L239 19L334 60Z M175 53L239 26L303 53Z"/>
+        <path d="M239 19V1L262 6L239 11" fill="currentColor"/>
+        <circle cx="239" cy="42" r="7"/>
+        <path d="M239 38V42H243 M158 69H320 M158 127H320 M151 132H327 M15 137H465"/>
+        <path stroke-width="8" d="M174 73V123M198 73V123M280 73V123M304 73V123"/>
+        <path fill="currentColor" d="M222 126V95A17 17 0 0 1 256 95V126Z"/>
+        <path stroke-width="10" stroke-dasharray="9 10" d="M87 96H150M87 117H150M325 96H390M325 117H390"/>
+        <path fill="#839a69" d="M56 123Q26 123 42 90Q58 46 72 90Q88 123 56 123 M423 123Q396 123 410 73Q424 26 438 73Q453 123 423 123"/>
+        <path d="M56 103V137M423 83V137"/>
+      </g>
+    </svg>
+    <h1>Student complaints</h1>
+    <p>Report a campus issue, follow its progress and read the response from your department.</p>
+    <div class="sample"><div class="line"><span>Example · C024</span><span class="badge IN_PROGRESS">In progress</span></div>
+    <h3>Library reading room lighting</h3>
+    <div class="track"><span>Submitted</span><span>In progress</span><span>Resolved</span></div></div>
+  </section>
+</template>
+</body>
+</html>

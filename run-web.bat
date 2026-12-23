@@ -6,5 +6,5 @@ echo ═════════════════════════
 echo        COMPLAINT MANAGEMENT WEB SERVER - STARTING...
 echo ════════════════════════════════════════════════════════
 echo.
-cd src
+cd /d "%~dp0src"
 java -cp ".;..\lib\*" GrievanceWebServer

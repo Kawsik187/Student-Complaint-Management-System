@@ -6,5 +6,5 @@ echo ═════════════════════════
 echo      GRIEVANCE SYSTEM - HYBRID MODE (CHOOSE)
 echo ════════════════════════════════════════════════════════
 echo.
-cd src
+cd /d "%~dp0src"
 java -cp ".;..\lib\*" GrievanceHybridLauncher

@@ -11,12 +11,13 @@ COPY lib/ ./lib/
 
 # Compile sources
 RUN mkdir -p classes
-RUN javac -encoding UTF-8 -cp ".:lib/*" -d classes $(find src -name "*.java") || true
+RUN javac -encoding UTF-8 -cp ".:lib/*" -d classes $(find src -name "*.java")
 
 # Runtime image
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 COPY --from=build /app/classes ./classes
+COPY src/web ./classes/web
 COPY lib ./lib
 
 ENV DB_PATH=/data/grievance.db

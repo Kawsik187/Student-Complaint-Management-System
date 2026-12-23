@@ -8,7 +8,7 @@ echo   COMPILING GRIEVANCE REDRESSAL SYSTEM (HYBRID MODE)
 echo ════════════════════════════════════════════════════════
 echo.
 
-cd src
+cd /d "%~dp0src"
 
 echo [1/3] Compiling main application...
 javac -encoding UTF-8 -cp ".;..\lib\*" GrievanceRedressalApp.java

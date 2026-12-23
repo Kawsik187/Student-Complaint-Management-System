@@ -230,7 +230,7 @@ Admin PC (Desktop App)        Students (Web Browser)
 - Responsive design
 
 ### Color Scheme:
-- Primary: Purple gradient (#667eea → #764ba2)
+- Primary: Olive gradient (#6B8E23 → #556B2F)
 - Success: Green (#46cc71)
 - Info: Blue (#3498db)
 - Clean white cards

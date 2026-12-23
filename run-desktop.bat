@@ -1,4 +1,4 @@
 @echo off
 title Complaint Management System - Desktop Mode
-cd src
+cd /d "%~dp0src"
 start javaw -cp ".;..\lib\*" GrievanceRedressalApp
