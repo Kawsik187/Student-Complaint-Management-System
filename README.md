@@ -6,6 +6,12 @@ Campus Desk helps students submit complaints, track cases by reference number, a
 
 > The Vercel deployment requires Vercel sign-in. You can also [open Campus Desk directly on Render](https://campus-desk-api-l6dx.onrender.com/) without a Vercel account.
 
+## Install on Windows
+
+[**Download Campus Desk for Windows (64-bit, 41 MB)**](dist/CampusDesk-Setup.exe)
+
+Run `CampusDesk-Setup.exe`, then open **Campus Desk** from the Start menu or desktop. The installer includes Java. Windows may show an unknown publisher warning because the installer is unsigned.
+
 ## Architecture
 
 | Component | Technology | Hosting |
@@ -17,7 +23,7 @@ Campus Desk helps students submit complaints, track cases by reference number, a
 
 Vercel forwards `/api/*` requests to Render. The hosted backend stores records in Turso. The desktop app and local web server share `src/grievance.db` when launched as shown below. Local records do not sync with Turso.
 
-## Run locally on Windows
+## Run from source on Windows
 
 Install **JDK 17** and place the following JARs in the project’s `lib/` directory.
 
