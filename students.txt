@@ -1,3 +1,0 @@
-S001,Alice Johnson,alice@university.edu,Computer Science,9876543210,9b8769a4a742959a2d0298c36fb70623f2dfacda8436237df08d8dfd5b37374c
-S002,Bob Smith,bob@university.edu,Electrical Engineering,9876543211,9b8769a4a742959a2d0298c36fb70623f2dfacda8436237df08d8dfd5b37374c
-S003,Carol Brown,carol@university.edu,Mechanical Engineering,9876543212,9b8769a4a742959a2d0298c36fb70623f2dfacda8436237df08d8dfd5b37374c
