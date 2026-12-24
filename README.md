@@ -8,7 +8,7 @@ Campus Desk helps students submit complaints, track cases by reference number, a
 
 ## Install on Windows
 
-[**Download Campus Desk for Windows (64-bit, 41 MB)**](dist/CampusDesk-Setup.exe)
+[**Download Campus Desk for Windows (64-bit, 41 MB)**](https://github.com/Kawsik187/campus-desk/raw/refs/heads/main/dist/CampusDesk-Setup.exe)
 
 Run `CampusDesk-Setup.exe`, then open **Campus Desk** from the Start menu or desktop. The installer includes Java. Windows may show an unknown publisher warning because the installer is unsigned.
 
